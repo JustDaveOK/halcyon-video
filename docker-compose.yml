@@ -49,6 +49,13 @@ services:
       # HALCYON_ROMM_URL: http://romm.lan:8080
       # HALCYON_ROMM_APIKEY: username:password
 
+      # Send to TV (fork feature): checking out starts the film on a Plex player
+      # on your network. Needs the TV's Plex app open with "Advertise as player"
+      # on. See docs/send-to-tv.md. Unset HALCYON_CAST_PLEX_URL = feature off.
+      # HALCYON_CAST_PLEX_URL: http://192.168.1.100:32400
+      # HALCYON_CAST_TARGET: Living Room TV
+      # HALCYON_CAST_PLEX_PLAYER_URL: http://192.168.1.100:32400
+
     volumes:
       # The Remote Play "seed": log into the store from any browser once
       # and flip Settings → Connection → Remote Play ON — that donates

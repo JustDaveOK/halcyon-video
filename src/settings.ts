@@ -884,6 +884,16 @@ export function registerCoreSettings(): void {
   });
 
   registerSetting({
+    key: 'bb_cast_to_tv',
+    label: 'Send Checkouts to TV (Plex)',
+    kind: 'toggle',
+    group: 'Playback',
+    default: false,
+    applyMode: 'live',
+    hint: 'Checking out starts the film on a Plex player on your network, not in this window. Server setup: docs/send-to-tv.md.',
+  });
+
+  registerSetting({
     key: 'bb_subtitles_default',
     label: 'Closed Captions On By Default',
     kind: 'toggle',

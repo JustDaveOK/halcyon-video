@@ -24,6 +24,7 @@ import {
 
 // @ts-expect-error plain-js server middleware
 import { integrationProxyPlugin, localEndpointGuardPlugin } from "./tools/integration-proxy.mjs";
+import { castRelayPlugin } from "./tools/cast-server.mjs";
 
 // @ts-expect-error process is a nodejs global
 const host = process.env.TAURI_DEV_HOST;
@@ -577,6 +578,7 @@ export default defineConfig(async () => ({
     feedbackPinPlugin(),
     mpvPlayerPlugin(),
     integrationProxyPlugin(operatorEnv),
+    castRelayPlugin({ ...envFromFiles, ...process.env }),
     operatorConfigPlugin(),
     remotePlayPlugin(),
     compressedModelsPlugin(),

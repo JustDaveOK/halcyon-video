@@ -54,6 +54,9 @@ const SKIP_KEYS = new Set([
   'bb_boot_context_loss_attempts',
   // Device-local playback: whether THIS machine hands films to a local mpv.
   'bb_local_mpv',
+  // Whether THIS machine sends checkouts to the TV (a laptop in another room
+  // should not start films on the living-room set just because a headset does).
+  'bb_cast_to_tv',
   // Hosting + kiosk state. A second machine must not decide it is also the
   // Remote Play host, and one store's rental lockout is not another's.
   'bb_remote_play',

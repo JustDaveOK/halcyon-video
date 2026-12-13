@@ -60,6 +60,7 @@ import {
 // GH #84: a title knows which connected server shelved it, and every call
 // made ABOUT a title routes back to that one.
 import { connectionForTitle, findTitleByCarryId } from './media-sources';
+import { castCheckout } from './cast-to-tv-hook';
 import { isMomAndPop } from './store-format';
 import {
   fetchComingSoonMovies,
@@ -2690,7 +2691,7 @@ async function initializeStoreScene(preservePosterCache = false) {
         if (movie.streamingUrl) showStreamingHandoff(movie.title, movie.streamingServiceName || 'Your streaming service', movie.streamingUrl);
         scene.returnToEntrance();
       } else {
-        void launchVideoPlayback(movie);
+        void castCheckout(movie, { toast: showClerkToast, home: () => scene.returnToEntrance(), play: () => launchVideoPlayback(movie) });
       }
     };
 
