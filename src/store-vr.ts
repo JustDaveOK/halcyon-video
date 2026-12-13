@@ -39,7 +39,11 @@
 //   Left thumbstick      -> locomotion, through constrainWalkPosition() (the
 //                          same clamp WASD/gamepad movement uses).
 //   Right thumbstick X   -> snap-turn, 45 degrees, comfort default.
-//   Unused in v1: A/B/X/Y, thumbstick clicks, right-stick Y. There's no VR
+//   A or X (fork)        -> reset height: puts your eyes at standing eye
+//                          height (VR_EYE_HEIGHT_FT) from wherever your head
+//                          is now — for playing seated, or a runtime whose
+//                          'local' fallback has no real floor.
+//   Unused in v1: B/Y, thumbstick clicks, right-stick Y. There's no VR
 //   browse-cursor state yet (walk mode is the only VR surface), so the
 //   issue's "arrows for browse cursor where sensible" has nothing to bind to
 //   until a VR browse mode exists.
@@ -73,6 +77,17 @@ const VR_PITCH_PAD = 0.05;             // matches the flat loop's pitch clamp po
 // radius would just read as a dead button.
 const VR_CHECKOUT_RANGE_FT = 6.0;
 
+// Fork fix: the store is modelled in FEET but WebXR reports head and
+// controller poses in METRES. Unscaled, a 1.7 m tall person stood with their
+// eyes 1.7 ft off the floor and everything looked ~3.3x too big. Scaling the
+// rig converts the tracked pose into feet: three's WebXRManager builds each
+// eye's matrixWorld as rig.matrixWorld x pose, so IPD and head motion scale
+// with it. Anything parented to the camera (the carried-tape viewmodel) is
+// laid out in feet already, so it rides a 1/FT_PER_M compensator instead.
+const FT_PER_M = 3.28084;
+// xr-standard gamepad: buttons[4] is A on the right Touch controller, X on the left.
+const VR_HEIGHT_RESET_BUTTON = 4;
+
 interface VRState {
   rig: THREE.Group;
   raycaster: THREE.Raycaster;
@@ -86,6 +101,10 @@ interface VRState {
   // playback) only once the session has actually finished tearing down and
   // the flat camera is restored — never while VR is still presenting.
   onExited: (() => void) | null;
+  // Fork: undoes the rig's metres->feet scale for the camera's children.
+  compensator: THREE.Group;
+  // Fork: per-hand edge detect for the height-reset button.
+  resetHeld: Record<string, boolean>;
 }
 
 const vrStates = new WeakMap<StoreScene, VRState>();
@@ -117,7 +136,9 @@ function getOrCreateState(scene: StoreScene): VRState {
 
   const rig = new THREE.Group();
   scene.scene.add(rig);
-  const state: VRState = { rig, raycaster: new THREE.Raycaster(), session: null, pending: false, snapReady: true, lastTime: 0, onExited: null };
+  const state: VRState = { rig, raycaster: new THREE.Raycaster(), session: null, pending: false, snapReady: true, lastTime: 0, onExited: null,
+    compensator: new THREE.Group(), resetHeld: {} };
+  state.compensator.scale.setScalar(1 / FT_PER_M);
   vrStates.set(scene, state);
 
   // Both controllers get the SAME two bindings — handedness only matters for
@@ -230,6 +251,10 @@ export async function enterVR(scene: StoreScene): Promise<void> {
   scene.camera.position.set(0, 0, 0);
   scene.camera.rotation.set(0, 0, 0);
   state.rig.add(scene.camera);
+  state.rig.scale.setScalar(FT_PER_M);
+  scene.camera.add(state.compensator);
+  adoptCameraChildren(scene, state);
+  state.resetHeld = {};
 
   // three-scene.ts's animate() is the flat render-on-demand loop (its own
   // manual requestAnimationFrame chain); an XR session needs continuous
@@ -303,9 +328,29 @@ function onSqueezeStart(scene: StoreScene, state: VRState): void {
   requestExitVR(scene);
 }
 
+// Fork: move anything parented to the camera (the carried-tape holder, which
+// may be created mid-session) under the compensator, so it keeps its feet
+// layout instead of inheriting the rig's metres->feet scale.
+function adoptCameraChildren(scene: StoreScene, state: VRState): void {
+  const kids = scene.camera.children;
+  for (let i = kids.length - 1; i >= 0; i--) {
+    const child = kids[i];
+    if (child !== state.compensator) state.compensator.add(child);
+  }
+}
+
+// Fork: lift (or lower) the rig so the head sits at standing eye height.
+// scene.camera.position is the head pose in rig-local metres (three's
+// updateUserCamera writes it there each frame).
+function resetHeight(scene: StoreScene, state: VRState): void {
+  state.rig.position.y = VR_EYE_HEIGHT_FT - FT_PER_M * scene.camera.position.y;
+  scene.onConsoleLog('[System] VR height reset to standing eye height.', 'system');
+}
+
 function onXRFrame(scene: StoreScene, state: VRState, time: number, frame: XRFrame): void {
   if (!state.session) return;
   if (!scene.isWalkAroundMode) { requestExitVR(scene); return; }
+  adoptCameraChildren(scene, state);
 
   const dt = Math.min(0.1, (time - state.lastTime) / 1000);
   state.lastTime = time;
@@ -313,7 +358,11 @@ function onXRFrame(scene: StoreScene, state: VRState, time: number, frame: XRFra
   let moveX = 0, moveY = 0, turnX = 0;
   for (const src of frame.session.inputSources) {
     const gp = src.gamepad;
-    if (!gp || gp.axes.length < 2) continue;
+    if (!gp) continue;
+    const resetDown = gp.buttons[VR_HEIGHT_RESET_BUTTON]?.pressed === true;
+    if (resetDown && !state.resetHeld[src.handedness]) resetHeight(scene, state);
+    state.resetHeld[src.handedness] = resetDown;
+    if (gp.axes.length < 2) continue;
     // 'xr-standard' gamepad mapping: axes[2]/[3] are the thumbstick on any
     // controller that also has a touchpad at axes[0]/[1]; two-axis
     // controllers (stick only, no touchpad) put it at axes[0]/[1] instead.
@@ -401,6 +450,11 @@ function cleanupAfterSession(scene: StoreScene, state: VRState): void {
   const x = state.rig.position.x;
   const z = state.rig.position.z;
   state.rig.remove(scene.camera);
+  // Fork: hand the camera's children back and drop the VR scale/height.
+  while (state.compensator.children.length) scene.camera.add(state.compensator.children[0]);
+  scene.camera.remove(state.compensator);
+  state.rig.scale.setScalar(1);
+  state.rig.position.y = 0;
   scene.camera.position.set(x, VR_EYE_HEIGHT_FT, z);
   // WebXRManager overwrote fov/zoom from the eye projection for the
   // session's duration (see updateUserCamera in three's WebXRManager.js) —
